@@ -1,4 +1,5 @@
 
+
 4.2.0
 
 * Added the option to mark private keys as exportable when adding certificates, across all supported store types (WinCert, IISU, WinSQL, WinADFS, WinLDAP, and WinNetSH). This is useful when you need to be able to export a certificate's private key later (for example, to back it up or move it to another server). By default, private keys continue to be imported as non-exportable, which is the more secure option.
