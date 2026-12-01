@@ -39,6 +39,12 @@
         }
 
         # Step 2: Remove existing HTTPS bindings for this binding info
+        # Note: Remove-KeyfactorIISSiteBinding now matches IP addresses using normalized
+        # comparison (treats a blank/empty IP and '*' as equivalent), so legacy bindings
+        # created with a blank IP are correctly found and removed here even though this
+        # job always supplies/defaults to '*'. The replacement binding added below always
+        # uses the IP supplied by the job (effectively '*' by default), which converges
+        # legacy blank-IP bindings onto '*' over time as jobs touch each binding.
         $searchBindings = "${IPAddress}:${Port}:${Hostname}"
         Write-Information "[VERBOSE] Removing existing HTTPS bindings for: $searchBindings"
     
