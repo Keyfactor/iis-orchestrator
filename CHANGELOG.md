@@ -1,8 +1,8 @@
-
-
 4.2.0
 
 * Added the option to mark private keys as exportable when adding certificates, across all supported store types (WinCert, IISU, WinSQL, WinADFS, WinLDAP, and WinNetSH). This is useful when you need to be able to export a certificate's private key later (for example, to back it up or move it to another server). By default, private keys continue to be imported as non-exportable, which is the more secure option.
+* Fixed duplicate IIS bindings created when a legacy binding stored with a blank IP address is managed by this extension, which always defaults new/replacement bindings to `*` (All Unassigned). IIS/http.sys treat a blank IP and `*` as equivalent, but `Remove-KeyfactorIISSiteBinding.ps1` was matching on an exact `bindingInformation` string, so a stored `:443:` binding did not match a replacement search of `*:443:` and was never removed, leaving both bindings in place. Binding removal now parses the IP/Port/Host segments and treats a blank IP and `*` as equivalent when matching, while still requiring an exact Port, Host, and Protocol match; the replacement binding continues to be created with the IP supplied by the job (`*` by default), converging legacy blank-IP bindings onto `*` over time. `Get-KeyfactorIISBoundCertificates.ps1` (inventory) was also updated to normalize a blank IP to `*` and dedupe bindings that already exist in both forms on a server (from before this fix), so pre-existing duplicates are reported back to Command as a single binding instead of two.
+
 
 4.1.0
 
