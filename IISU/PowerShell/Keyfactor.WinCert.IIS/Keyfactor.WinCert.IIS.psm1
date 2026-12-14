@@ -20,6 +20,7 @@ if (-not (Get-Command 'New-KeyfactorResult' -ErrorAction SilentlyContinue)) {
 . "$PSScriptRoot\Private\Get-ValidSslFlagsForSystem.ps1"
 . "$PSScriptRoot\Private\Test-IISDrive.ps1"
 . "$PSScriptRoot\Private\Test-ValidSslFlags.ps1"
+. "$PSScriptRoot\Private\Test-BindingIPEquivalent.ps1"
 . "$PSScriptRoot\Private\Add-IISBindingWithSSL.ps1"
 . "$PSScriptRoot\Private\Get-IISManagementInfo.ps1"
 # Public functions
