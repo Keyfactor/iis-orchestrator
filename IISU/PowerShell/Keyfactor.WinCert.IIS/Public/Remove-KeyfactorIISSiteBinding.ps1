@@ -18,7 +18,9 @@
         $UseIISDrive = Test-IISDrive
     }
 
-    Write-Information "[VERBOSE] Removing existing bindings for exact match: $BindingInfo on site $SiteName (mimics IIS replace behavior)"
+    Write-Information "[VERBOSE] Removing existing bindings matching: $BindingInfo on site $SiteName (treats blank IP and '*' as equivalent, mimics IIS replace behavior)"
+
+    $targetIP, $targetPort, $targetHost = $BindingInfo -split ':', 3
 
     try {
         if ($UseIISDrive) {
@@ -26,7 +28,11 @@
             $sitePath = "IIS:\Sites\$SiteName"
             $site = Get-Item $sitePath
             $httpsBindings = $site.Bindings.Collection | Where-Object {
-                $_.bindingInformation -eq $BindingInfo -and $_.protocol -eq "https"
+                $bindIP, $bindPort, $bindHost = $_.bindingInformation -split ':', 3
+                $_.protocol -eq "https" -and
+                    $bindPort -eq $targetPort -and
+                    $bindHost -eq $targetHost -and
+                    (Test-BindingIPEquivalent -IPAddress1 $bindIP -IPAddress2 $targetIP)
             }
 
             foreach ($binding in $httpsBindings) {
@@ -46,7 +52,11 @@
             $site = $iis.Sites[$SiteName]
 
             $httpsBindings = $site.Bindings | Where-Object {
-                $_.BindingInformation -eq $BindingInfo -and $_.Protocol -eq "https"
+                $bindIP, $bindPort, $bindHost = $_.BindingInformation -split ':', 3
+                $_.Protocol -eq "https" -and
+                    $bindPort -eq $targetPort -and
+                    $bindHost -eq $targetHost -and
+                    (Test-BindingIPEquivalent -IPAddress1 $bindIP -IPAddress2 $targetIP)
             }
 
             foreach ($binding in $httpsBindings) {
