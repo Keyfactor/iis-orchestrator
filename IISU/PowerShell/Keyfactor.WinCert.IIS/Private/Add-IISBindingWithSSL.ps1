@@ -9,6 +9,7 @@
         [string]$Protocol,
         
         [Parameter(Mandatory = $true)]
+        [AllowEmptyString()]
         [string]$IPAddress,
         
         [Parameter(Mandatory = $true)]
