@@ -33,20 +33,24 @@
 
     try {
         if ($UseIISDrive) {
-            # Add binding using WebAdministration module.
-            # Build the full BindingInformation string ("IP:Port:Host") and pass it as a
-            # single value rather than using the discrete -IPAddress/-Port/-HostHeader
-            # parameters. New-WebBinding's handling of an empty/blank -IPAddress value has
-            # been observed to be inconsistent (Object Reference / "invalid value" errors)
-            # across different WebAdministration module and IIS versions, whereas building
-            # the raw binding string directly works uniformly - including for legacy
-            # bindings that intentionally use a blank IP address instead of '*'.
-            $bindingInformation = "${IPAddress}:${Port}:${Hostname}"
+            # Add binding using WebAdministration module. New-WebBinding does not support a
+            # -BindingInformation parameter (unlike Get-WebBinding/Remove-WebBinding), so the
+            # discrete -IPAddress/-Port/-HostHeader parameters must be used here. -IPAddress
+            # accepts an empty string directly (now that it is correctly marked
+            # [AllowEmptyString()] above and callers upstream no longer pass $null), which
+            # creates a binding with a blank IP exactly as stored in applicationHost.config -
+            # including for legacy bindings that intentionally use a blank IP instead of '*'.
             $bindingParams = @{
-                Name               = $SiteName
-                Protocol           = $Protocol
-                BindingInformation = $bindingInformation
-                SslFlags           = $SslFlags
+                Name      = $SiteName
+                Protocol  = $Protocol
+                IPAddress = $IPAddress
+                Port      = $Port
+                SslFlags  = $SslFlags
+            }
+
+            # Only add HostHeader if it's not empty (New-WebBinding doesn't like empty strings)
+            if (-not [string]::IsNullOrEmpty($Hostname)) {
+                $bindingParams.HostHeader = $Hostname
             }
 
             Write-Information "[VERBOSE] Creating new web binding with parameters: $(($bindingParams.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ', ')"
