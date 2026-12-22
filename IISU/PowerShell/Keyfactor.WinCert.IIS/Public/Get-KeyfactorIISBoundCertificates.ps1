@@ -76,19 +76,20 @@ Possible causes include:
                     $certBase64 = [Convert]::ToBase64String($cert.RawData)
                     $ip, $port, $hostname = $binding.BindingInformation -split ":", 3
 
-                    # Normalize a blank/null IP to '*'. IIS/http.sys treat them as equivalent,
-                    # but legacy bindings (created prior to this extension version, or via
-                    # external tooling) may still be stored with a blank IP. Without this
-                    # normalization, a blank-IP binding and a '*' binding for the same
-                    # Port+Hostname would be reported as two separate inventory items below.
-                    if ([string]::IsNullOrWhiteSpace($ip)) {
-                        $ip = "*"
-                    }
+                    # Report the IP address exactly as it is stored in applicationHost.config
+                    # (including blank, for legacy bindings) rather than normalizing it to '*'.
+                    # Command should reflect the real, current binding configuration on the
+                    # server. A separate normalized value is computed below purely to detect
+                    # and dedupe pre-existing duplicate bindings (one stored blank, one stored
+                    # as '*' for the same Port+Hostname) that may remain from servers upgraded
+                    # before IIS/http.sys-equivalence matching existed in Add/Remove jobs.
+                    $normalizedIp = ConvertTo-NormalizedBindingIP -IPAddress $ip
 
                     $certificates += [PSCustomObject]@{
                         SiteName          = $siteName
                         Binding           = $binding.BindingInformation
                         IPAddress         = $ip
+                        NormalizedIP      = $normalizedIp
                         Port              = $port
                         Hostname          = $hostname
                         Protocol          = $binding.Protocol
@@ -121,17 +122,23 @@ Possible causes include:
     if ($totalBoundCertificates -gt 0) {
         # Dedupe bindings that represent the same logical endpoint but were stored with
         # a blank IP vs '*' (pre-existing duplicates from servers upgraded before this
-        # normalization fix existed). Group by the attributes that define a unique
-        # binding and report only one normalized entry per group.
+        # normalization fix existed). Group by the NormalizedIP (not the raw, as-reported
+        # IPAddress) so a blank-IP binding and a '*' binding for the same Port+Hostname are
+        # still recognized as duplicates and collapsed to one reported entry - but the
+        # entry reported back to Command preserves whichever raw IP value is actually
+        # configured, instead of always forcing '*'.
         $deduped = $certificates |
-            Group-Object -Property SiteName, IPAddress, Port, Hostname, Protocol, Thumbprint |
+            Group-Object -Property SiteName, NormalizedIP, Port, Hostname, Protocol, Thumbprint |
             ForEach-Object {
-                # Prefer an entry that was already stored as '*'; otherwise take the first.
-                $preferred = $_.Group | Where-Object { $_.IPAddress -eq "*" } | Select-Object -First 1
+                # Prefer an entry that is actually stored with a blank IP, so the real,
+                # current legacy configuration is reflected back to Command rather than a
+                # synthesized '*'. Otherwise take the first entry in the group.
+                $preferred = $_.Group | Where-Object { [string]::IsNullOrWhiteSpace($_.IPAddress) } | Select-Object -First 1
                 if (-not $preferred) {
                     $preferred = $_.Group | Select-Object -First 1
                 }
                 $preferred.Binding = "$($preferred.IPAddress):$($preferred.Port):$($preferred.Hostname)"
+                $preferred.PSObject.Properties.Remove('NormalizedIP')
                 $preferred
             }
 

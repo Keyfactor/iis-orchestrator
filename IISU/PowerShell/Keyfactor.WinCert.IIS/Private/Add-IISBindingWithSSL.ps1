@@ -9,6 +9,7 @@
         [string]$Protocol,
         
         [Parameter(Mandatory = $true)]
+        [AllowEmptyString()]
         [string]$IPAddress,
         
         [Parameter(Mandatory = $true)]
@@ -32,20 +33,26 @@
 
     try {
         if ($UseIISDrive) {
-            # Add binding using WebAdministration module
+            # Add binding using WebAdministration module. New-WebBinding does not support a
+            # -BindingInformation parameter (unlike Get-WebBinding/Remove-WebBinding), so the
+            # discrete -IPAddress/-Port/-HostHeader parameters must be used here. -IPAddress
+            # accepts an empty string directly (now that it is correctly marked
+            # [AllowEmptyString()] above and callers upstream no longer pass $null), which
+            # creates a binding with a blank IP exactly as stored in applicationHost.config -
+            # including for legacy bindings that intentionally use a blank IP instead of '*'.
             $bindingParams = @{
-                Name = $SiteName
-                Protocol = $Protocol
+                Name      = $SiteName
+                Protocol  = $Protocol
                 IPAddress = $IPAddress
-                Port = $Port
-                SslFlags = $SslFlags
+                Port      = $Port
+                SslFlags  = $SslFlags
             }
-            
+
             # Only add HostHeader if it's not empty (New-WebBinding doesn't like empty strings)
             if (-not [string]::IsNullOrEmpty($Hostname)) {
                 $bindingParams.HostHeader = $Hostname
             }
-            
+
             Write-Information "[VERBOSE] Creating new web binding with parameters: $(($bindingParams.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ', ')"
             New-WebBinding @bindingParams
 

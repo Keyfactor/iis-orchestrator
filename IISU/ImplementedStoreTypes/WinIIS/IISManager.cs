@@ -67,7 +67,7 @@ namespace Keyfactor.Extensions.Orchestrator.WindowsCertStore.IISU
                 HostName = config.JobProperties["HostName"]?.ToString();
                 Protocol = config.JobProperties["Protocol"].ToString();
                 SniFlag = config.JobProperties["SniFlag"].ToString()?[..1];
-                IpAddress = config.JobProperties["IPAddress"].ToString();
+                IpAddress = config.JobProperties["IPAddress"]?.ToString() ?? string.Empty;
 
                 PrivateKeyPassword = ""; // A reenrollment does not have a PFX Password
                 ServerUserName = serverUserName;
@@ -106,7 +106,7 @@ namespace Keyfactor.Extensions.Orchestrator.WindowsCertStore.IISU
                 HostName = config.JobProperties["HostName"]?.ToString();
                 Protocol = config.JobProperties["Protocol"].ToString();
                 SniFlag = config.JobProperties["SniFlag"].ToString()?[..1];
-                IpAddress = config.JobProperties["IPAddress"].ToString();
+                IpAddress = config.JobProperties["IPAddress"]?.ToString() ?? string.Empty;
 
                 PrivateKeyPassword = config.JobCertificate.PrivateKeyPassword;
                 ServerUserName = serverUserName;
