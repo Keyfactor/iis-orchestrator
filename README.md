@@ -1142,8 +1142,6 @@ the Keyfactor Command Portal
    ![IISU Entry Parameter - IPAddress](docsource/images/IISU-entry-parameters-store-type-dialog-IPAddress.svg)
    ![IISU Entry Parameter - IPAddress](docsource/images/IISU-entry-parameters-store-type-dialog-IPAddress-validation-options.svg)
 
-   > **Legacy blank-IP bindings:** IIS/http.sys treat a blank IP address and `*` (All Unassigned) as equivalent. A blank, whitespace-only, or `null` IP on an existing binding is matched and removed the same as a `*` binding during Add/Reenrollment jobs, so duplicate bindings are not created. If an existing binding for the same Site/Port/Host/Protocol already has a blank IP, and the job is using the default `*` IP Address (i.e. no specific IP was entered), the replacement binding created during certificate renewal **preserves the blank IP** instead of converting it to `*`. This allows servers with legacy blank-IP bindings to continue working without requiring the Store Type's default IP Address to be changed. To intentionally convert a binding to `*` (or to any other IP), enter that IP explicitly in the job/alias configuration.
-
 
    ##### Host Name
    String value specifying the host name (host header) to bind the certificate to for the IIS site. Leave blank for all host names or enter a specific hostname such as 'www.example.com'.
