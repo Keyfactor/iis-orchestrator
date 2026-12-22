@@ -59,7 +59,7 @@ namespace Keyfactor.Extensions.Orchestrator.WindowsCertStore.IISU
             {
                 SiteName = bindingInfo["SiteName"].ToString();
                 Protocol = bindingInfo["Protocol"].ToString();
-                IPAddress = bindingInfo["IPAddress"].ToString();
+                IPAddress = bindingInfo["IPAddress"]?.ToString() ?? string.Empty;
                 Port = bindingInfo["Port"].ToString();
                 HostName = bindingInfo["HostName"]?.ToString();
                 SniFlag = MigrateSNIFlag(bindingInfo["SniFlag"].ToString());
