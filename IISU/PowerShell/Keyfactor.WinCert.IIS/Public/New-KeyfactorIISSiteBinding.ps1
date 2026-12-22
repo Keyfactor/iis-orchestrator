@@ -26,6 +26,17 @@
 
     try {
 
+        # Normalize a whitespace-only IP (e.g. a single space) to a true empty string.
+        # A literal space written into bindingInformation is rejected by IIS ("invalid
+        # value") and has also been observed to cause Object Reference errors from
+        # New-WebBinding. An explicitly empty IP Address supplied by the job/store type
+        # is honored as-is below - it is never coerced to '*'; only the '*' default (see
+        # Step 1b below) is eligible to be overridden back down to blank when preserving
+        # a legacy binding.
+        if ([string]::IsNullOrWhiteSpace($IPAddress) -and $IPAddress -ne '*') {
+            $IPAddress = ''
+        }
+
         # Step 1: Perform verifications and get management info
         # Check SslFlags
         $sslValidationResult = Test-ValidSslFlags -Flags $SslFlags
@@ -38,13 +49,54 @@
             return $managementInfo.Result
         }
 
+        # Step 1b: Preserve a legacy blank-IP binding across renewals.
+        # When the job did not explicitly request a specific IP (i.e. it is using the
+        # '*' default) and an existing binding already matches this Port+Host+Protocol
+        # with a blank/null stored IP, keep it blank for the replacement instead of
+        # converging it onto '*'. Microsoft has indicated some customers cannot update
+        # their Store Type's default IP away from blank, and existing IIS servers with
+        # blank-IP bindings must continue to work without manual intervention.
+        if ($IPAddress -eq '*') {
+            $existingIP = $null
+
+            if ($managementInfo.UseIISDrive) {
+                $site = Get-Item "IIS:\Sites\$SiteName" -ErrorAction SilentlyContinue
+                $existingBinding = $site.Bindings.Collection | Where-Object {
+                    $bindIP, $bindPort, $bindHost = $_.bindingInformation -split ':', 3
+                    $_.protocol -eq $Protocol -and $bindPort -eq "$Port" -and $bindHost -eq $Hostname
+                } | Select-Object -First 1
+
+                if ($existingBinding) {
+                    $existingIP, $null, $null = $existingBinding.bindingInformation -split ':', 3
+                }
+            }
+            else {
+                Add-Type -Path "$env:windir\System32\inetsrv\Microsoft.Web.Administration.dll"
+                $iis = New-Object Microsoft.Web.Administration.ServerManager
+                $site = $iis.Sites[$SiteName]
+                $existingBinding = $site.Bindings | Where-Object {
+                    $bindIP, $bindPort, $bindHost = $_.BindingInformation -split ':', 3
+                    $_.Protocol -eq $Protocol -and $bindPort -eq "$Port" -and $bindHost -eq $Hostname
+                } | Select-Object -First 1
+
+                if ($existingBinding) {
+                    $existingIP, $null, $null = $existingBinding.BindingInformation -split ':', 3
+                }
+            }
+
+            if ($existingBinding -and [string]::IsNullOrWhiteSpace($existingIP)) {
+                Write-Information "[VERBOSE] Existing binding for Port=$Port, Host='$Hostname' has a blank IP address; preserving it instead of converging to '*'."
+                $IPAddress = ''
+            }
+        }
+
         # Step 2: Remove existing HTTPS bindings for this binding info
         # Note: Remove-KeyfactorIISSiteBinding now matches IP addresses using normalized
         # comparison (treats a blank/empty IP and '*' as equivalent), so legacy bindings
-        # created with a blank IP are correctly found and removed here even though this
-        # job always supplies/defaults to '*'. The replacement binding added below always
-        # uses the IP supplied by the job (effectively '*' by default), which converges
-        # legacy blank-IP bindings onto '*' over time as jobs touch each binding.
+        # created with a blank IP are correctly found and removed here even when $IPAddress
+        # above was preserved as blank rather than '*'. The replacement binding added below
+        # uses $IPAddress as resolved in Step 1b, so a legacy blank-IP binding is replaced
+        # with another blank-IP binding instead of being converged onto '*'.
         $searchBindings = "${IPAddress}:${Port}:${Hostname}"
         Write-Information "[VERBOSE] Removing existing HTTPS bindings for: $searchBindings"
     
