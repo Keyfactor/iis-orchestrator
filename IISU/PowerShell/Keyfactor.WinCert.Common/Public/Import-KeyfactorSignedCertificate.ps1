@@ -4,7 +4,10 @@ function Import-KeyfactorSignedCertificate {
         [byte[]]$RawData,               # RawData from the certificate
 
         [Parameter(Mandatory = $true)]
-        [string]$StoreName              # Store to which the certificate should be imported
+        [string]$StoreName,             # Store to which the certificate should be imported
+
+        [Parameter(Mandatory = $false)]
+        [string]$PrivateKeyPermission   # Optional SDDL to apply to the newly created private key
     )
 
     try {
@@ -43,8 +46,25 @@ function Import-KeyfactorSignedCertificate {
             Write-Verbose "Temporary file deleted: $cerFilename"
         }
 
-        # Step 6: Return the imported certificate's thumbprint
-        return $importResult.Thumbprint
+        # Step 6: Apply the configured private key permissions (best effort).
+        # A failure here is logged as a warning but does not fail the
+        # certificate import/re-enrollment itself. The warning text (if any)
+        # is emitted as a second pipeline object so the calling C# code can
+        # surface it as a job Warning without failing the re-enrollment.
+        $aclResult = Set-KeyfactorPrivateKeyAcl -Thumbprint $importResult.Thumbprint -StoreName $StoreName -Sddl $PrivateKeyPermission
+        $aclWarningMessage = $null
+        if ($aclResult -and $aclResult.Status -eq 'Error') {
+            $aclWarningMessage = "Private key permissions were not applied for thumbprint '$($importResult.Thumbprint)': $($aclResult.ErrorMessage)"
+            Write-Warning $aclWarningMessage
+        }
+
+        # Step 7: Return the imported certificate's thumbprint, followed by an
+        # optional ACL warning message as a second pipeline object.
+        Write-Output $importResult.Thumbprint
+        if ($aclWarningMessage) {
+            Write-Output $aclWarningMessage
+        }
+        return
 
     } catch {
         Write-Error "An error occurred during the certificate export and import process: $_"

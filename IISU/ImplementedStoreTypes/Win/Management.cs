@@ -119,7 +119,11 @@ namespace Keyfactor.Extensions.Orchestrator.WindowsCertStore.WinCert
                             }
 #pragma warning restore CS8632 // The annotation for nullable reference types should only be used in code within a '#nullable' annotations context.
 
-                            complete = AddCertificate(certificateContents, privateKeyPassword, cryptoProvider, exportable);
+                            string privateKeyPermission = config.JobProperties.TryGetValue("PrivateKeyPermission", out var rawSddl) && rawSddl is not null
+                                ? rawSddl.ToString()
+                                : null;
+
+                            complete = AddCertificate(certificateContents, privateKeyPassword, cryptoProvider, exportable, privateKeyPermission);
                             _logger.LogTrace($"Completed adding the certificate to the store");
 
                             break;
@@ -155,7 +159,7 @@ namespace Keyfactor.Extensions.Orchestrator.WindowsCertStore.WinCert
             }
         }
 
-        public JobResult AddCertificate(string certificateContents, string privateKeyPassword, string cryptoProvider, bool exportPrivateKey = false)
+        public JobResult AddCertificate(string certificateContents, string privateKeyPassword, string cryptoProvider, bool exportPrivateKey = false, string privateKeyPermission = null)
         {
             try
             {
@@ -176,6 +180,7 @@ namespace Keyfactor.Extensions.Orchestrator.WindowsCertStore.WinCert
                     if (!string.IsNullOrEmpty(privateKeyPassword)) { parameters.Add("PrivateKeyPassword", privateKeyPassword); }
                     if (!string.IsNullOrEmpty(cryptoProvider)) { parameters.Add("CryptoServiceProvider", cryptoProvider); }
                     if (exportPrivateKey) { parameters.Add("Exportable", exportPrivateKey); }
+                    if (!string.IsNullOrEmpty(privateKeyPermission)) { parameters.Add("PrivateKeyPermission", privateKeyPermission); }
 
                     _results = _psHelper.ExecutePowerShell("Add-KeyfactorCertificate", parameters);
                     _logger.LogTrace("Returned from executing PS function (Add-KeyfactorCertificate)");
@@ -205,6 +210,18 @@ namespace Keyfactor.Extensions.Orchestrator.WindowsCertStore.WinCert
                     }
 
                     _logger.LogTrace($"Added certificate to store {_storePath}, thumbprint {addResult.Thumbprint}");
+
+                    if (!string.IsNullOrEmpty(addResult.PrivateKeyAclWarning))
+                    {
+                        _logger.LogWarning(addResult.PrivateKeyAclWarning);
+
+                        return new JobResult
+                        {
+                            Result = OrchestratorJobStatusJobResult.Warning,
+                            JobHistoryId = _jobHistoryID,
+                            FailureMessage = addResult.PrivateKeyAclWarning
+                        };
+                    }
                 }
 
                 return new JobResult

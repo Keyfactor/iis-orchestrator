@@ -13,7 +13,10 @@ function Add-KeyfactorCertificate {
 		[string]$CryptoServiceProvider,
 
 		[Parameter(Mandatory = $false)]
-		[switch]$Exportable
+		[switch]$Exportable,
+
+		[Parameter(Mandatory = $false)]
+		[string]$PrivateKeyPermission
 	)
 
 	$thumbprint = $null
@@ -355,17 +358,35 @@ function Add-KeyfactorCertificate {
 		# ---------------------------------------------------------------------
 		Write-Information "The thumbprint '$thumbprint' was added to store '$StoreName'."
 
+		# -------------------------------------------------------------------------
+		# Step: PrivateKeyAcl
+		#
+		# Best-effort application of the customer-supplied SDDL to the newly
+		# created private key. A failure here does not fail the certificate
+		# import itself; it is surfaced via the Details so the caller can report
+		# a Warning rather than a Failure.
+		# -------------------------------------------------------------------------
+		$aclResult = Set-KeyfactorPrivateKeyAcl -Thumbprint $thumbprint -StoreName $StoreName -Sddl $PrivateKeyPermission
+
+		$details = @{
+			Thumbprint    = $thumbprint
+			StoreName     = $StoreName
+			Exportable    = [bool]$Exportable
+			ProviderName  = if ([string]::IsNullOrWhiteSpace($CryptoServiceProvider)) { $null } else { $CryptoServiceProvider }
+		}
+
+		if ($aclResult -and $aclResult.Status -eq 'Error') {
+			$details.PrivateKeyAclStatus  = $aclResult.Status
+			$details.PrivateKeyAclStep    = $aclResult.Step
+			$details.PrivateKeyAclWarning = $aclResult.ErrorMessage
+		}
+
 		return New-KeyfactorResult `
 			-Status Success `
 			-Code 0 `
 			-Step ImportCertificate `
 			-Message "Certificate '$thumbprint' added to store '$StoreName'." `
-			-Details @{
-				Thumbprint    = $thumbprint
-				StoreName     = $StoreName
-				Exportable    = [bool]$Exportable
-				ProviderName  = if ([string]::IsNullOrWhiteSpace($CryptoServiceProvider)) { $null } else { $CryptoServiceProvider }
-			}
+			-Details $details
 	}
 	catch {
 		$msg = "Unexpected error in Add-KeyfactorCertificate: $($_.Exception.Message)"

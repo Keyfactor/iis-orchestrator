@@ -612,6 +612,89 @@ When adding or reenrolling certificates, you may specify the optional **Exportab
 
 This setting only affects how the private key is imported; it does not change the behavior of any other part of the Add or Reenrollment job.
 
+### Private Key Permission (SDDL)
+
+When adding or reenrolling certificates, you may specify the optional **Private Key Permission (SDDL)** entry parameter (`PrivateKeyPermission`) to control the access control permissions applied to the private key associated with the deployed certificate. This parameter is currently available on the WinCert and IISU store types.
+
+* The value must be a valid Security Descriptor Definition Language (SDDL) string, for example: `D:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;GR;;;AU)`.
+* When supplied, the SDDL is applied directly to the private key file on disk as its security descriptor, replacing the default permissions created when the private key was generated or imported.
+* When left blank (the default), no changes are made to the private key's permissions and the Windows-assigned default applies.
+* This parameter is evaluated once, at the time the private key is created during an Add or Reenrollment job. It is not re-applied automatically on subsequent jobs unless a new Add or Reenrollment occurs.
+
+**Error handling:** Applying private key permissions is treated as a best-effort, non-fatal step relative to the certificate deployment itself:
+
+* If the SDDL string is malformed (cannot be parsed), or if it references a user/group account or SID that cannot be resolved on the target server, the private key permissions will not be applied.
+* In either case, the certificate (and its private key) will still be successfully added or re-enrolled. The job will complete with a **Warning** result rather than a **Failure**, and the warning message will describe why the permissions could not be applied.
+* Review the Orchestrator job history/logs for the specific details of any private key permission warning.
+
+#### How to Build a Private Key Permission (SDDL) String
+
+This section is intended for anyone setting up or testing this feature who doesn't necessarily have a deep security/Windows internals background.
+
+**What does the SDDL value actually do?**
+
+Think of the SDDL string as a complete, brand-new "guest list" for who is allowed to use the private key file on disk. It is **not** an addition to the existing permissions - it **completely replaces** whatever permissions were there before.
+
+This means:
+
+* You do **not** need to manually go add a user or group to the certificate/private key's permissions ahead of time. Whatever you put in the SDDL string becomes the entire permission list.
+* Because of that, **you must list every account that needs access** in your SDDL string, including the accounts Windows normally grants by default (such as `SYSTEM` and local `Administrators`). If you leave one of these out, that account will **lose** access to the private key once your SDDL is applied.
+* If the service, application pool, or account that actually uses the certificate (for example, an IIS Application Pool identity, a SQL Server service account, etc.) is not included in your SDDL string, that service may stop being able to use the certificate after this feature runs.
+
+**Step 1: Decide who needs access**
+
+Make a short list of the accounts/groups that should be able to use the private key. At minimum, this is typically:
+
+* `SYSTEM` (always needed by Windows itself)
+* `Administrators` (so admins can continue to manage the certificate)
+* The specific service account or group that actually uses the certificate (for example, a custom application service account, an IIS AppPool identity, etc.), if it's not already covered by the above.
+
+**Step 2: Build the SDDL string**
+
+The easiest, least error-prone way to build an SDDL string is to start from a real, working example rather than typing one from scratch:
+
+1. On a test/lab server, find the certificate you want to use for testing and get its thumbprint (for example, from the Certificates MMC snap-in, or `Get-ChildItem Cert:\LocalMachine\My`).
+2. Open an elevated PowerShell prompt on that server and run the following, substituting your thumbprint and store name:
+
+        $thumbprint = "<paste thumbprint here>"
+        $storeName  = "My"   # or whichever store the cert lives in
+
+        $cert = Get-Item "Cert:\LocalMachine\$storeName\$thumbprint"
+        $rsaKey = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($cert)
+        $keyFile = Join-Path $env:ProgramData "Microsoft\Crypto\Keys\$($rsaKey.Key.UniqueName)"
+
+        (Get-Acl $keyFile).Sddl
+
+3. This prints out the *current* SDDL string for that private key - a good, safe starting template, since it already reflects the accounts Windows set up by default (including `SYSTEM` and `Administrators`).
+4. Copy that output and use it as your starting point. To add another account/group, you can either:
+   * Use a graphical tool: open the private key file's Properties > Security tab in File Explorer (you may need to show hidden files/folders and navigate to `C:\ProgramData\Microsoft\Crypto\Keys`), add the account you want with the permissions you want, then re-run step 2 to see the updated SDDL string and use that as your final value.
+   * Or, if comfortable with PowerShell, ask someone on your security/Windows admin team to help translate the account name into the SDDL "ACE" format (e.g., `(A;;FA;;;<SID>)`) and append it to the string.
+5. Paste the final SDDL string into the **Private Key Permission (SDDL)** field on the certificate store/entry parameter in Keyfactor Command.
+
+**You do not need to be an SDDL expert to use this feature safely** - the key habit to build is: *always start from an existing, working SDDL string, and only add to it rather than writing one from memory.*
+
+#### Testing This Feature In a Lab
+
+Before using this in production, it's strongly recommended to validate the following in a lab/non-production environment:
+
+1. **Happy path - valid SDDL:**
+   * Build an SDDL string as described above (starting from a real certificate's existing permissions, so `SYSTEM` and `Administrators` are already included).
+   * Perform an Add or Reenrollment job using that SDDL value in the **Private Key Permission (SDDL)** field.
+   * Confirm the job completes successfully.
+   * Confirm the permissions were actually applied by checking the private key file's Security tab (or re-running the `Get-Acl` command from Step 2 above) and verifying it matches what you specified.
+
+2. **Malformed SDDL (typo or garbage text):**
+   * Intentionally enter an invalid value, such as a random string that isn't valid SDDL syntax.
+   * Confirm the certificate is still deployed successfully, but the job result comes back as a **Warning** (not a Failure), with a message explaining that the SDDL could not be parsed.
+
+3. **SDDL with an unknown/unresolvable account:**
+   * Build an SDDL string that references an account name or SID that doesn't exist on the target server (for example, a misspelled account name, or an account from a different domain that the server can't look up).
+   * Confirm the certificate is still deployed successfully, but the job again comes back as a **Warning**, with a message indicating the account/SID could not be resolved or the permissions could not be applied.
+
+4. **Confirm the consuming application/service still works:**
+   * After applying an SDDL to a certificate that is actively used by a service (for example, bound to an IIS site, or used by SQL Server), confirm that the service can still start/use the certificate normally afterward.
+   * This step is important specifically because the SDDL *replaces* rather than *adds to* the existing permissions - it's the best way to catch a mistake (like forgetting to include the service account) before it happens in production.
+
 ## Client Machine Instructions
 
 Prior to version 2.6, this extension would only run in the Windows environment.  Version 2.6 and greater is capable of running on Linux, however, only the SSH protocol is supported.
