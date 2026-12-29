@@ -12,3 +12,5 @@ The store type represents the various certificate stores present on a Windows Se
 
 - **Limitations:** Users should be aware that for this store type to function correctly, certain permissions are necessary. While some advanced users successfully use non-administrator accounts with specific permissions, it is officially supported only with Local Administrator permissions. Complexities with interactions between Group Policy, WinRM, User Account Control, and other environmental factors may impede operations if not properly configured.
 
+- **Private Key Permissions:** The optional **Private Key Permission (SDDL)** entry parameter (`PrivateKeyPermission`) can be used to apply a custom SDDL security descriptor to the private key of certificates added or re-enrolled through this store type. See the [Private Key Permission (SDDL)](content.md#private-key-permission-sddl) section for details, including how malformed SDDL or unresolvable accounts are handled.
+

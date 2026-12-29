@@ -12,6 +12,7 @@
 . "$PSScriptRoot\Private\Validate-CryptoProvider.ps1"
 . "$PSScriptRoot\Private\Convert-DNSSubject.ps1"
 . "$PSScriptRoot\Private\Test-KeyfactorAdminRights.ps1"
+. "$PSScriptRoot\Private\Set-KeyfactorPrivateKeyAcl.ps1"
 
 # Public functions
 . "$PSScriptRoot\Public\New-KeyfactorResult.ps1"

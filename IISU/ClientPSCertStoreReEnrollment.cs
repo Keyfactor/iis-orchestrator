@@ -45,6 +45,7 @@ namespace Keyfactor.Extensions.Orchestrator.WindowsCertStore
         private PSHelper _psHelper;
 #pragma warning disable CS8632 // The annotation for nullable reference types should only be used in code within a '#nullable' annotations context.
         private Collection<PSObject>? _results;
+        private string? _privateKeyAclWarning;
 #pragma warning restore CS8632 // The annotation for nullable reference types should only be used in code within a '#nullable' annotations context.
 
         // Empty constructor for testing purposes
@@ -74,6 +75,12 @@ namespace Keyfactor.Extensions.Orchestrator.WindowsCertStore
                 var subjectText = config.JobProperties["subjectText"] as string;
                 var providerName = config.JobProperties["ProviderName"] as string;
                 var keyType = config.JobProperties["keyType"] as string;
+
+                string privateKeyPermission = null;
+                if (config.JobProperties.TryGetValue("PrivateKeyPermission", out var rawPrivateKeyPermission) && rawPrivateKeyPermission is not null)
+                {
+                    privateKeyPermission = rawPrivateKeyPermission.ToString();
+                }
 
                 // Prior to Version 3.0, SANs were passed using config.JobProperties.
                 // Now they are passed as a config parameter, but we will check both to maintain backward compatibility.
@@ -139,7 +146,7 @@ namespace Keyfactor.Extensions.Orchestrator.WindowsCertStore
                         // Add-KeyfactorLdapsCertificate's own staging step. The WinLdap case below
                         // then registers that same certificate into the NTDS service store.
                         string importStoreName = bindingType == CertStoreBindingTypeENUM.WinLdap ? "My" : storePath;
-                        string thumbprint = ImportCertificate(myCert.RawData, importStoreName);
+                        string thumbprint = ImportCertificate(myCert.RawData, importStoreName, privateKeyPermission);
 
                         // If there is binding, bind it to the correct store type
                         if (thumbprint != null)
@@ -336,6 +343,16 @@ namespace Keyfactor.Extensions.Orchestrator.WindowsCertStore
                     }
                 }
 
+                if (jobResult != null && jobResult.Result == OrchestratorJobStatusJobResult.Success && !string.IsNullOrEmpty(_privateKeyAclWarning))
+                {
+                    jobResult = new JobResult
+                    {
+                        Result = OrchestratorJobStatusJobResult.Warning,
+                        JobHistoryId = jobResult.JobHistoryId,
+                        FailureMessage = _privateKeyAclWarning
+                    };
+                }
+
                 return jobResult;
 
             }
@@ -423,11 +440,12 @@ namespace Keyfactor.Extensions.Orchestrator.WindowsCertStore
             }
         }
 
-        private string ImportCertificate(byte[] certificateRawData, string storeName)
+        private string ImportCertificate(byte[] certificateRawData, string storeName, string privateKeyPermission = null)
         {
             try
             {
                 string myThumbprint = "";
+                _privateKeyAclWarning = null;
 
                 _logger.LogTrace("Entering ReEnrollment function: ImportCertificate");
 
@@ -438,15 +456,26 @@ namespace Keyfactor.Extensions.Orchestrator.WindowsCertStore
                     { "storeName", storeName }
                 };
 
+                if (!string.IsNullOrEmpty(privateKeyPermission)) { parameters.Add("PrivateKeyPermission", privateKeyPermission); }
+
                 _logger.LogTrace("Attempting to execute PS function (Import-KeyfactorSignedCertificate)");
                 _results = _psHelper.ExecutePowerShell("Import-KeyfactorSignedCertificate", parameters);
                 _logger.LogTrace("Returned from executing PS function (Import-KeyfactorSignedCertificate)");
 
-                // This should return the CSR that was generated
+                // The first object returned is the thumbprint. An optional second
+                // object is a private key ACL warning message (see
+                // Import-KeyfactorSignedCertificate.ps1) which is surfaced as a
+                // non-fatal Warning rather than failing the re-enrollment.
                 if (_results != null && _results.Count > 0)
                 {
                     myThumbprint = _results[0].ToString();
                     _logger.LogTrace($"Imported the CSR and returned the following thumbprint: {myThumbprint}");
+
+                    if (_results.Count > 1 && _results[1] != null)
+                    {
+                        _privateKeyAclWarning = _results[1].ToString();
+                        _logger.LogWarning(_privateKeyAclWarning);
+                    }
                 }
                 else
                 {

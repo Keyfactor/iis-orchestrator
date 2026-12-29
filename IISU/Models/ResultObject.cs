@@ -40,6 +40,17 @@ namespace Keyfactor.Extensions.Orchestrator.WindowsCertStore.Models
                 : string.Empty;
 
         /// <summary>
+        /// Convenience accessor for a non-fatal private key ACL (SDDL) warning
+        /// written into Details by scripts such as Add-KeyfactorCertificate when
+        /// Set-KeyfactorPrivateKeyAcl could not apply the configured
+        /// PrivateKeyPermission. Returns null when there is no such warning.
+        /// </summary>
+        public string PrivateKeyAclWarning =>
+            Details != null && Details.TryGetValue("PrivateKeyAclWarning", out var v) && v != null
+                ? v.ToString()
+                : null;
+
+        /// <summary>
         /// Builds a ResultObject from a PowerShell PSObject that follows the
         /// New-KeyfactorResult contract (Status, Code, Step, Message,
         /// ErrorMessage, Details). Missing properties become sensible defaults.

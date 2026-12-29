@@ -109,6 +109,8 @@ Using this flag will result in an error and the job will not complete successful
 
 - **Custom Alias and Private Keys:** The store type does not support custom aliases for individual entries and requires private keys because IIS certificates without private keys would be invalid.
 
+- **Private Key Permissions:** The optional **Private Key Permission (SDDL)** entry parameter (`PrivateKeyPermission`) can be used to apply a custom SDDL security descriptor to the private key of certificates added or re-enrolled through this store type. See the [Private Key Permission (SDDL)](content.md#private-key-permission-sddl) section for details, including how malformed SDDL or unresolvable accounts are handled.
+
 ## Overview
 
 TODO Overview is a required section

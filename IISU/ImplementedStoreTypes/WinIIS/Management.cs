@@ -128,6 +128,10 @@ namespace Keyfactor.Extensions.Orchestrator.WindowsCertStore.IISU
                                     }
                                 }
 
+                                string privateKeyPermission = config.JobProperties.TryGetValue("PrivateKeyPermission", out var rawSddl) && rawSddl is not null
+                                    ? rawSddl.ToString()
+                                    : null;
+
                                 // Add Certificate to Cert Store
                                 try
                                 {
@@ -135,7 +139,7 @@ namespace Keyfactor.Extensions.Orchestrator.WindowsCertStore.IISU
                                     OrchestratorJobStatusJobResult psResult = OrchestratorJobStatusJobResult.Unknown;
                                     string failureMessage = "";
 
-                                    ResultObject addResult = AddCertificate(certificateContents, privateKeyPassword, cryptoProvider, exportable);
+                                    ResultObject addResult = AddCertificate(certificateContents, privateKeyPassword, cryptoProvider, exportable, privateKeyPermission);
                                     _logger.LogTrace($"Completed adding the certificate to the store. Status={addResult.Status}, Code={addResult.Code}, Step={addResult.Step}");
 
                                     if (!addResult.IsSuccess)
@@ -235,6 +239,18 @@ namespace Keyfactor.Extensions.Orchestrator.WindowsCertStore.IISU
                                             JobHistoryId = _jobHistoryID,
                                             FailureMessage = failureMessage
                                         };
+
+                                        if (complete.Result == OrchestratorJobStatusJobResult.Success && !string.IsNullOrEmpty(addResult.PrivateKeyAclWarning))
+                                        {
+                                            _logger.LogWarning(addResult.PrivateKeyAclWarning);
+
+                                            complete = new JobResult
+                                            {
+                                                Result = OrchestratorJobStatusJobResult.Warning,
+                                                JobHistoryId = _jobHistoryID,
+                                                FailureMessage = addResult.PrivateKeyAclWarning
+                                            };
+                                        }
                                     }
                                     else
                                     {
@@ -321,7 +337,7 @@ namespace Keyfactor.Extensions.Orchestrator.WindowsCertStore.IISU
             }
         }
 
-        public ResultObject AddCertificate(string certificateContents, string privateKeyPassword, string cryptoProvider, bool exportPrivateKey = false)
+        public ResultObject AddCertificate(string certificateContents, string privateKeyPassword, string cryptoProvider, bool exportPrivateKey = false, string privateKeyPermission = null)
         {
             try
             {
@@ -338,6 +354,7 @@ namespace Keyfactor.Extensions.Orchestrator.WindowsCertStore.IISU
                 if (!string.IsNullOrEmpty(privateKeyPassword)) { parameters.Add("PrivateKeyPassword", privateKeyPassword); }
                 if (!string.IsNullOrEmpty(cryptoProvider)) { parameters.Add("CryptoServiceProvider", cryptoProvider); }
                 if (exportPrivateKey) { parameters.Add("Exportable", exportPrivateKey); }
+                if (!string.IsNullOrEmpty(privateKeyPermission)) { parameters.Add("PrivateKeyPermission", privateKeyPermission); }
 
                 _results = _psHelper.ExecutePowerShell("Add-KeyfactorCertificate", parameters);
                 _logger.LogTrace("Returned from executing PS function (Add-KeyfactorCertificate)");
